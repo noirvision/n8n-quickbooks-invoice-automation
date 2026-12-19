@@ -1,0 +1,14 @@
+{
+  "created": "2026-12-19",
+  "source": "QuickBooks sandbox, workflow w45X5dwnNedaHvHf, execution 164",
+  "vendors": [
+    {"name": "Live Oak Lumber Co.", "qbo_vendor_id": "200000001", "qbo_expense_account_id": "63", "expense_account": "Job Materials"},
+    {"name": "Brazos Plumbing Wholesale", "qbo_vendor_id": "200000011", "qbo_expense_account_id": "63", "expense_account": "Job Materials"},
+    {"name": "Hill Country Electric Supply", "qbo_vendor_id": "200000021", "qbo_expense_account_id": "63", "expense_account": "Job Materials"},
+    {"name": "Longhorn Equipment Rental", "qbo_vendor_id": "200000031", "qbo_expense_account_id": "29", "expense_account": "Equipment Rental"},
+    {"name": "Caliche Haul & Disposal", "qbo_vendor_id": "200000041", "qbo_expense_account_id": "28", "expense_account": "Disposal Fees"},
+    {"name": "Mesquite Office Supply", "qbo_vendor_id": "200000051", "qbo_expense_account_id": "15", "expense_account": "Office Expenses"}
+  ],
+  "default_expense_account_for_new_vendor": {"qbo_expense_account_id": "31", "expense_account": "Uncategorized Expense"},
+  "not_created_on_purpose": ["Pecan Street Scaffolding (final run)", "Bluebonnet Glass Works (stage checks)"]
+}

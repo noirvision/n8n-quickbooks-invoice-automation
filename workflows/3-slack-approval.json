@@ -1,0 +1,639 @@
+{
+  "name": "Invoice Slack approval",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "invoice_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "637c62d0-414d-46aa-abe5-028241dcc8e4",
+      "name": "Called By Intake",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with i as (\n  select i.id, i.invoice_number, i.total, i.currency, i.reasons, i.vendor_id, i.vendor_name_raw,\n    to_char(i.invoice_date, 'YYYY-MM-DD') as invoice_date, d.storage_path, d.file_name, d.is_scan,\n    v.name as vendor_name, v.qbo_vendor_id\n  from public.invoices i\n  join public.documents d on d.id = i.document_id\n  left join public.vendors v on v.id = i.vendor_id\n  where i.id = $1::bigint and i.status = 'pending_approval'\n    and not exists (select 1 from public.approvals a where a.invoice_id = i.id and a.decision is null)\n), a as (\n  insert into public.approvals (invoice_id, slack_channel)\n  select i.id, 'YOUR_SLACK_CHANNEL_ID' from i\n  returning id, invoice_id\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'invoice', a.invoice_id, 'approval_requested', jsonb_build_object('approval_id', a.id, 'channel', 'YOUR_SLACK_CHANNEL_ID') from a\n  returning 1\n)\nselect i.id as invoice_id, i.invoice_number, i.total, i.currency, i.reasons, i.vendor_id, i.vendor_name_raw, i.invoice_date,\n  i.storage_path, i.file_name, i.is_scan, i.vendor_name, i.qbo_vendor_id, a.id as approval_id,\n  (select value from public.settings where key = 'approval_timeout_hours') as timeout_hours,\n  (select value from public.settings where key = 'default_expense_account_id') as default_account_id,\n  'select Id, DisplayName from Vendor where DisplayName = ''' || replace(replace(coalesce(i.vendor_name, i.vendor_name_raw), '\\', '\\\\'), '''', '\\''') || '''' as qbo_vendor_query\nfrom i join a on a.invoice_id = i.id;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.invoice_id] }}"
+        }
+      },
+      "id": "cfbad740-6b88-4828-b29c-a5b78c4facaf",
+      "name": "Load For Approval",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://YOUR_SUPABASE_PROJECT_REF.supabase.co/storage/v1/object/sign/invoices/{{ $json.storage_path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ expiresIn: Math.round(Number($json.timeout_hours) * 3600) + 3600 }) }}",
+        "options": {}
+      },
+      "id": "f5a0ce91-9281-42f9-8153-029a4d3278ae",
+      "name": "Sign PDF Link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_API_CREDENTIAL_ID",
+          "name": "Supabase Storage"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inv = $('Load For Approval').first().json;\nconst url = 'https://YOUR_SUPABASE_PROJECT_REF.supabase.co/storage/v1' + $json.signedURL;\nconst labels = {\n  new_vendor: 'New vendor: not in QuickBooks yet, it will be created on approval',\n  scan: 'Scanned PDF: the figures were read by AI from an image',\n  possible_duplicate: 'Possible duplicate: same vendor, amount and date as another invoice',\n  lines_sum_mismatch: 'Line items do not add up to the subtotal',\n  total_mismatch: 'Subtotal + tax - discount does not equal the total',\n  date_implausible: 'The invoice date looks wrong'\n};\nconst reasons = (inv.reasons || []).map(r => '- ' + (labels[r] || r)).join('\\n');\nconst hours = Number(inv.timeout_hours);\nconst total = Number(inv.total).toLocaleString('en-US', { style: 'currency', currency: inv.currency || 'USD' });\nconst vendor = inv.vendor_name || inv.vendor_name_raw || 'unknown vendor';\nconst text = '*Invoice needs a decision*\\n' +\n  '*Vendor:* ' + vendor + '\\n' +\n  '*Invoice:* ' + inv.invoice_number + (inv.invoice_date ? ', dated ' + inv.invoice_date : '') + '\\n' +\n  '*Total:* ' + total + '\\n' +\n  '*Why it was not posted automatically:*\\n' + reasons + '\\n' +\n  '<' + url + '|Open the PDF>\\n' +\n  'No answer within ' + hours + ' h marks the invoice as not answered.';\nreturn [{ json: { invoice_id: inv.invoice_id, approval_id: inv.approval_id, text, wait_minutes: Math.max(1, Math.round(hours * 60)) } }];"
+      },
+      "id": "bc867228-f0b3-4980-82da-39ccccbcbcc6",
+      "name": "Build Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SLACK_CHANNEL_ID"
+        },
+        "message": "={{ $json.text }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Post to QuickBooks",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": "={{ $json.wait_minutes }}",
+              "resumeUnit": "minutes"
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "b394ad78-26e9-41cb-a2e5-69507404816d",
+      "name": "Ask In Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        960,
+        0
+      ],
+      "webhookId": "faa50145-505e-4f53-9067-ec9fe0c921de",
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $('Build Message').first().json;\nconst d = ($json && $json.data) || {};\nconst decision = d.approved === true ? 'approve' : (d.approved === false ? 'decline' : 'timeout');\nreturn [{ json: { invoice_id: msg.invoice_id, approval_id: msg.approval_id, decision, slack_output: $json } }];"
+      },
+      "id": "2a102a33-fbcf-412b-92cd-03134bb0c976",
+      "name": "Read Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with a as (\n  update public.approvals set decision = $2, decided_at = now(),\n    decided_by = case when $2 = 'timeout' then 'timeout' else 'slack' end\n  where id = $1::bigint and decision is null\n  returning invoice_id\n), u as (\n  update public.invoices\n  set status = case $2 when 'approve' then 'approved' when 'decline' then 'declined' else 'approval_timeout' end,\n      updated_at = now()\n  where id = (select invoice_id from a) and status = 'pending_approval'\n  returning id, status\n), ev as (\n  insert into public.events (entity, entity_id, event, detail, actor)\n  select 'invoice', u.id, 'approval_' || $2, $3::jsonb, case when $2 = 'timeout' then 'n8n' else 'slack' end from u\n  returning 1\n)\nselect u.id as invoice_id, u.status from u;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.approval_id, $json.decision, JSON.stringify({ slack_output: $json.slack_output })] }}"
+        }
+      },
+      "id": "3389aa05-caff-416e-af38-270b3932853d",
+      "name": "Record Decision",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1440,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "approved"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cd7a85f9-80f1-4102-a36f-c9423b7af1f5",
+      "name": "Approved In Slack?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Load For Approval').first().json.qbo_vendor_id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ae43f8c0-73d7-4425-8ee5-cb176111a6bf",
+      "name": "Vendor In QBO Already?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        128,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_POST_TO_QUICKBOOKS_WORKFLOW_ID"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $json.invoice_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "583d8710-ba00-48ca-a8d0-886b09209613",
+      "name": "Post To QuickBooks",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1808,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $('Load For Approval').first().json.qbo_vendor_query }}"
+            },
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eb970678-2349-4864-9190-3b3006824f3b",
+      "name": "Find Vendor In QBO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        368,
+        496
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inv = $('Load For Approval').first().json;\nconst found = ($json.QueryResponse && $json.QueryResponse.Vendor) || [];\nif (found.length > 1) throw new Error('More than one QBO vendor named ' + (inv.vendor_name || inv.vendor_name_raw));\nconst name = inv.vendor_name || inv.vendor_name_raw;\nif (!name) throw new Error('No vendor name for invoice ' + inv.invoice_id);\nreturn [{ json: { invoice_id: inv.invoice_id, name, exists: found.length === 1, qbo_vendor_id: found.length === 1 ? String(found[0].Id) : null } }];"
+      },
+      "id": "f5b8f1e6-fceb-4b45-93f7-e560b15548f5",
+      "name": "Plan Vendor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.exists }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ddb9aa1e-34fe-44d5-872d-7bc9e0ebf3c0",
+      "name": "Found In QBO?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        848,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan = $('Plan Vendor').first().json;\nconst created = !!$json.Vendor;\nconst qbo_vendor_id = created ? String($json.Vendor.Id) : plan.qbo_vendor_id;\nif (!qbo_vendor_id) throw new Error('No QBO vendor id for invoice ' + plan.invoice_id);\nreturn [{ json: { invoice_id: plan.invoice_id, name: plan.name, qbo_vendor_id, vendor_created: created } }];"
+      },
+      "id": "6132633a-da49-471a-92ef-6cb5ff9bff4d",
+      "name": "Vendor Ref",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with ex as (\n  select id from public.vendors where qbo_vendor_id = $3\n), ins as (\n  insert into public.vendors (name, aliases, qbo_vendor_id, qbo_expense_account_id)\n  select $2, '{}'::text[], $3, (select value from public.settings where key = 'default_expense_account_id')\n  where not exists (select 1 from ex)\n  returning id\n), vid as (\n  select id from ex union all select id from ins\n), u as (\n  update public.invoices set vendor_id = (select id from vid limit 1), updated_at = now()\n  where id = $1::bigint and status = 'approved'\n  returning id, vendor_id\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'invoice', u.id, 'vendor_linked', jsonb_build_object('vendor_id', u.vendor_id, 'qbo_vendor_id', $3::text, 'created_in_qbo', $4::boolean) from u\n  returning 1\n)\nselect u.id as invoice_id, u.vendor_id from u;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.invoice_id, $json.name, $json.qbo_vendor_id, $json.vendor_created] }}"
+        }
+      },
+      "id": "7564d00c-0f3d-435f-abc3-2037944ee32c",
+      "name": "Save Vendor",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1568,
+        496
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/vendor",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ DisplayName: $json.name, CompanyName: $json.name }) }}",
+        "options": {}
+      },
+      "id": "6428ac44-c194-4324-af8f-b2d53507f922",
+      "name": "Create Vendor In QBO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1088,
+        704
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Called By Intake": {
+      "main": [
+        [
+          {
+            "node": "Load For Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load For Approval": {
+      "main": [
+        [
+          {
+            "node": "Sign PDF Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign PDF Link": {
+      "main": [
+        [
+          {
+            "node": "Build Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Message": {
+      "main": [
+        [
+          {
+            "node": "Ask In Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask In Slack": {
+      "main": [
+        [
+          {
+            "node": "Read Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Decision": {
+      "main": [
+        [
+          {
+            "node": "Record Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Decision": {
+      "main": [
+        [
+          {
+            "node": "Approved In Slack?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved In Slack?": {
+      "main": [
+        [
+          {
+            "node": "Vendor In QBO Already?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor In QBO Already?": {
+      "main": [
+        [
+          {
+            "node": "Post To QuickBooks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Vendor In QBO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Vendor In QBO": {
+      "main": [
+        [
+          {
+            "node": "Plan Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Vendor": {
+      "main": [
+        [
+          {
+            "node": "Found In QBO?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Found In QBO?": {
+      "main": [
+        [
+          {
+            "node": "Vendor Ref",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Vendor In QBO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor Ref": {
+      "main": [
+        [
+          {
+            "node": "Save Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Vendor": {
+      "main": [
+        [
+          {
+            "node": "Post To QuickBooks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Vendor In QBO": {
+      "main": [
+        [
+          {
+            "node": "Vendor Ref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "errorWorkflow": "YOUR_ERROR_ALERT_WORKFLOW_ID"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

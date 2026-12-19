@@ -1,0 +1,629 @@
+{
+  "name": "Invoice intake",
+  "nodes": [
+    {
+      "parameters": {
+        "format": "resolved",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\"]",
+          "trackLastMessageId": false
+        }
+      },
+      "id": "d0e287d7-b510-4cd4-a0dc-a704b9c3bd1f",
+      "name": "Invoice Mail",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "imap": {
+          "id": "YOUR_IMAP_CREDENTIAL_ID",
+          "name": "IMAP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const j = $json;\nconst bin = $input.item.binary || {};\nconst pdfKeys = Object.keys(bin).filter(k => {\n  const b = bin[k] || {};\n  return String(b.mimeType || '').toLowerCase().includes('pdf') || String(b.fileName || '').toLowerCase().endsWith('.pdf');\n});\nconst headers = j.headers || {};\nconst messageId = j.messageId || headers['message-id'] || null;\nif (!messageId) { throw new Error('Email without Message-ID: ' + (j.subject || '')); }\nreturn {\n  json: {\n    message_id: messageId,\n    from_address: (j.from && j.from.value && j.from.value[0] && j.from.value[0].address) || null,\n    to_address: (j.to && j.to.value ? j.to.value.map(v => v.address).join(', ') : null),\n    subject: j.subject || null,\n    received_at: j.date || null,\n    pdf_keys: pdfKeys,\n    pdf_count: pdfKeys.length\n  },\n  binary: bin\n};"
+      },
+      "id": "426ab9c2-60f5-4970-9e57-d620360ae90f",
+      "name": "Parse Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with e as (\n  insert into public.emails (message_id, from_address, to_address, subject, received_at, attachment_count, status)\n  values ($1, $2, $3, $4, $5::timestamptz, $6::int, case when $6::int = 0 then 'skipped_no_attachment' else 'received' end)\n  on conflict (message_id) do nothing\n  returning id, attachment_count, status\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'email', e.id, e.status, jsonb_build_object('pdf_count', e.attachment_count, 'subject', $4::text, 'from', $2::text)\n  from e\n  returning 1\n)\nselect e.id as email_id, e.attachment_count, e.status, $1::text as message_id from e;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.message_id, $json.from_address, $json.to_address, $json.subject, $json.received_at, $json.pdf_count] }}"
+        }
+      },
+      "id": "d78fa737-f896-4932-b8e8-7b2990fed3f4",
+      "name": "Insert Email",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const parsed = $('Parse Email').all();\nconst out = [];\n$input.all().forEach((it, i) => {\n  const r = it.json;\n  if (!r.email_id || !(r.attachment_count > 0)) return;\n  const src = parsed.find(p => p.json.message_id === r.message_id);\n  if (!src) throw new Error('Parsed email not found for ' + r.message_id);\n  src.json.pdf_keys.forEach((k, n) => {\n    const b = src.binary[k];\n    out.push({\n      json: { email_id: r.email_id, message_id: r.message_id, doc_index: n, file_name: b.fileName || ('attachment-' + n + '.pdf'), mime_type: b.mimeType || 'application/pdf' },\n      binary: { data: b },\n      pairedItem: { item: i }\n    });\n  });\n});\nreturn out;"
+      },
+      "id": "6b74abf6-efe9-4a53-8c70-270005315524",
+      "name": "Split PDFs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "binaryData": true,
+        "dataPropertyName": "sha256"
+      },
+      "id": "c91b7ccf-ddda-47fe-884a-c54fc9cf9a42",
+      "name": "Hash PDF",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "joinPages": true,
+          "keepSource": "both"
+        }
+      },
+      "id": "b56458f2-575d-4a12-af29-9d2e518da1ae",
+      "name": "Check Text Layer",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const it = items[i];\n  const split = $('Split PDFs').itemMatching(i);\n  // If text extraction failed, the text layer is unknown: keep text_chars null and treat as scan (goes to a person).\n  const extractFailed = !!(it.json && it.json.error);\n  const text = (it.json && typeof it.json.text === 'string') ? it.json.text : '';\n  const chars = extractFailed ? null : text.replace(/\\s+/g, '').length;\n  const hasOwn = !!(it.binary && it.binary.data);\n  let size = null;\n  if (hasOwn) { const buf = await this.helpers.getBinaryDataBuffer(i, 'data'); size = buf.length; }\n  const s = split.json;\n  const safeName = String(s.file_name).replace(/[^A-Za-z0-9._-]+/g, '_');\n  out.push({\n    json: {\n      email_id: s.email_id,\n      message_id: s.message_id,\n      doc_index: s.doc_index,\n      file_name: s.file_name,\n      mime_type: s.mime_type,\n      size_bytes: size,\n      text_chars: chars,\n      is_scan: extractFailed ? true : chars < 20,\n      storage_path: 'emails/' + s.email_id + '/' + s.doc_index + '-' + safeName\n    },\n    binary: { data: hasOwn ? it.binary.data : split.binary.data },\n    pairedItem: { item: i }\n  });\n}\nreturn out;"
+      },
+      "id": "7bb6a6d6-5e19-45cf-9e9c-b7ff3b7b5db5",
+      "name": "Doc Meta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://YOUR_SUPABASE_PROJECT_REF.supabase.co/storage/v1/object/invoices/{{ $json.storage_path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-upsert",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b14f40a0-8d7e-4e12-99e4-467302fe2596",
+      "name": "Upload To Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1920,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_API_CREDENTIAL_ID",
+          "name": "Supabase Storage"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with d as (\n  insert into public.documents (email_id, file_name, mime_type, size_bytes, sha256, storage_path, text_chars, is_scan)\n  values ($1::bigint, $2, $3, $4::int, $5, $6, $7::int, $8::boolean)\n  on conflict (email_id, file_name) do update set storage_path = excluded.storage_path\n  returning id, email_id, is_scan, storage_path\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'document', d.id, 'stored', jsonb_build_object('storage_path', d.storage_path, 'is_scan', d.is_scan, 'text_chars', $7::int, 'sha256', $5::text)\n  from d\n  returning 1\n), up as (\n  update public.emails set status = 'processed' where id = $1::bigint and status = 'received' returning 1\n)\nselect d.id as document_id, d.email_id, d.is_scan, d.storage_path from d;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$('Reattach PDF').item.json.email_id, $('Reattach PDF').item.json.file_name, $('Reattach PDF').item.json.mime_type, $('Reattach PDF').item.json.size_bytes, $('Reattach PDF').item.json.sha256, $('Reattach PDF').item.json.storage_path, $('Reattach PDF').item.json.text_chars, $('Reattach PDF').item.json.is_scan] }}"
+        }
+      },
+      "id": "5b2f0ba7-fbb5-40f0-9ead-3c6011df62b7",
+      "name": "Insert Document",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        128,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Crypto drops the binary; take it back from Doc Meta and add the hash.\nreturn $input.all().map((it, i) => {\n  const m = $('Doc Meta').itemMatching(i);\n  return { json: { ...m.json, sha256: it.json.sha256 }, binary: { data: m.binary.data }, pairedItem: { item: i } };\n});"
+      },
+      "id": "132eefd8-418b-4c06-827f-7dfe902f54a3",
+      "name": "Reattach PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Postgres drops the binary; take the PDF back from Reattach PDF.\nreturn $input.all().map((it, i) => {\n  const r = $('Reattach PDF').itemMatching(i);\n  return { json: { document_id: it.json.document_id, is_scan: it.json.is_scan, file_name: r.json.file_name }, binary: { data: r.binary.data }, pairedItem: { item: i } };\n});"
+      },
+      "id": "6ae9a800-6941-4ccc-9452-aa677d5f4175",
+      "name": "Doc For Claude",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "document",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-haiku-5-5"
+        },
+        "text": "Extract the invoice data from the attached document. Respond with only one JSON object: no markdown, no code fences, no text before or after it. Use exactly these keys: is_invoice (boolean), vendor_name (string), invoice_number (string), invoice_date (YYYY-MM-DD), due_date (YYYY-MM-DD or null), currency (ISO 4217 code), line_items (array of objects with keys description, quantity, unit_price, amount), subtotal (number), tax (number), discount (number, 0 if none, always positive), total (number). Numbers are JSON numbers without currency symbols or thousands separators. Use null for any value that is not in the document. If the document is not an invoice, set is_invoice to false and the other values to null.",
+        "inputType": "binary",
+        "simplify": false,
+        "options": {
+          "maxTokens": 16000
+        }
+      },
+      "id": "9ad76677-280c-4a23-8bad-2e9277aa7920",
+      "name": "Claude Extract",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        608,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "YOUR_ANTHROPIC_CREDENTIAL_ID",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((it, i) => {\n  const doc = $('Doc For Claude').itemMatching(i).json;\n  const j = it.json || {};\n  if (j.error) throw new Error('Anthropic API error for document ' + doc.document_id + ': ' + String(j.error.message || j.error).slice(0, 300));\n  const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();\n  const cleaned = text.replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  let payload;\n  try { payload = JSON.parse(cleaned); }\n  catch (e) { throw new Error('Claude answer is not valid JSON for document ' + doc.document_id + ' (stop_reason ' + (j.stop_reason || 'unknown') + '): ' + String(e.message).slice(0, 200)); }\n  return {\n    json: {\n      document_id: doc.document_id,\n      payload,\n      model: j.model || 'claude-haiku-5-5',\n      input_tokens: (j.usage && j.usage.input_tokens) || null,\n      output_tokens: (j.usage && j.usage.output_tokens) || null\n    },\n    pairedItem: { item: i }\n  };\n});"
+      },
+      "id": "05c173d1-a0fe-4572-be92-6713fd36a8ba",
+      "name": "Parse Extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        848,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select s.invoice_id, s.status, s.reasons, s.vendor_id from public.save_invoice($1::bigint, $2::jsonb, $3, $4::int, $5::int) s;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.document_id, JSON.stringify($json.payload), $json.model, $json.input_tokens, $json.output_tokens] }}"
+        }
+      },
+      "id": "77dc3762-cc4f-483b-8958-b916e02ea7f4",
+      "name": "Save Invoice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1088,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "appr",
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "approved"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "5f2efba4-7a79-4697-951e-dcc51e62ae76",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_POST_TO_QUICKBOOKS_WORKFLOW_ID"
+        },
+        "workflowInputs": {
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": true,
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "invoice_id",
+              "id": "invoice_id",
+              "required": false,
+              "type": "number"
+            }
+          ],
+          "value": {
+            "invoice_id": "={{ $json.invoice_id }}"
+          }
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "584fd151-7864-47a0-89a2-2042961ea93b",
+      "name": "Post To QuickBooks",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "pend",
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "pending_approval"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "b1d4f3b9-4335-4773-a1e6-bfbee1faed02",
+      "name": "Needs Approval?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SLACK_APPROVAL_WORKFLOW_ID"
+        },
+        "workflowInputs": {
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": true,
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "invoice_id",
+              "id": "invoice_id",
+              "required": false,
+              "type": "number"
+            }
+          ],
+          "value": {
+            "invoice_id": "={{ $json.invoice_id }}"
+          }
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "98006fb6-8ce9-4852-894c-3968d0fd153d",
+      "name": "Start Slack Approval",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1808,
+        496
+      ]
+    }
+  ],
+  "connections": {
+    "Invoice Mail": {
+      "main": [
+        [
+          {
+            "node": "Parse Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Email": {
+      "main": [
+        [
+          {
+            "node": "Insert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Email": {
+      "main": [
+        [
+          {
+            "node": "Split PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Text Layer": {
+      "main": [
+        [
+          {
+            "node": "Doc Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload To Storage": {
+      "main": [
+        [
+          {
+            "node": "Insert Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split PDFs": {
+      "main": [
+        [
+          {
+            "node": "Check Text Layer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc Meta": {
+      "main": [
+        [
+          {
+            "node": "Hash PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash PDF": {
+      "main": [
+        [
+          {
+            "node": "Reattach PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reattach PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload To Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Document": {
+      "main": [
+        [
+          {
+            "node": "Doc For Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc For Claude": {
+      "main": [
+        [
+          {
+            "node": "Claude Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Extract": {
+      "main": [
+        [
+          {
+            "node": "Parse Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Extraction": {
+      "main": [
+        [
+          {
+            "node": "Save Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Invoice": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Post To QuickBooks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Approval?": {
+      "main": [
+        [
+          {
+            "node": "Start Slack Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "errorWorkflow": "YOUR_ERROR_ALERT_WORKFLOW_ID"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

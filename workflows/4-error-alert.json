@@ -1,0 +1,68 @@
+{
+  "name": "Invoice error alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a7805df4-c425-44c3-8f61-cb78d90b9479",
+      "name": "On Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SLACK_CHANNEL_ID"
+        },
+        "text": "=:rotating_light: *Invoice workflow failed:* {{ $json.workflow.name }}\n*Node:* {{ $json.execution.lastNodeExecuted || \"unknown\" }}\n*Error:* {{ String(($json.execution.error && $json.execution.error.message) || \"no message\").substring(0, 500) }}\n*Execution:* {{ $json.execution.url || (\"id \" + $json.execution.id) }}\nFix the cause, open the execution and press Retry. The email and the PDF are already stored, and posting checks QuickBooks first, so nothing is lost and no Bill is created twice.",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "mrkdwn": true,
+          "unfurl_links": false
+        }
+      },
+      "id": "cd0926f1-57d2-4157-8a63-aeb19ffb8b66",
+      "name": "Slack: Error Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        224,
+        0
+      ],
+      "webhookId": "f660fb25-6204-47ad-93c0-5798b3bf0e42",
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Slack: Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "nodeGroups": [],
+  "tags": []
+}

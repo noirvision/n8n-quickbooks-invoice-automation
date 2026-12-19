@@ -1,0 +1,584 @@
+{
+  "company": "Cedar Ridge Builders LLC",
+  "generated": "2026-12-19",
+  "emails": [
+    {
+      "no": 1,
+      "case": "Clean invoice",
+      "subject": "Invoice LOL-24817 from Live Oak Lumber Co.",
+      "files": [
+        "e01-lol-lol-24817.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e01-lol-lol-24817.pdf",
+          "is_invoice": true,
+          "vendor_name": "Live Oak Lumber Co.",
+          "invoice_number": "LOL-24817",
+          "invoice_date": "2026-11-30",
+          "due_date": "2026-12-30",
+          "currency": "USD",
+          "line_count": 6,
+          "lines_sum": "4270.20",
+          "subtotal": "4270.20",
+          "discount": "0.00",
+          "tax": "352.29",
+          "total": "4622.49"
+        }
+      ]
+    },
+    {
+      "no": 2,
+      "case": "Clean invoice",
+      "subject": "BPW-2304 invoice",
+      "files": [
+        "e02-bpw-bpw-2304.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e02-bpw-bpw-2304.pdf",
+          "is_invoice": true,
+          "vendor_name": "Brazos Plumbing Wholesale",
+          "invoice_number": "BPW-2304",
+          "invoice_date": "2026-12-01",
+          "due_date": "2026-12-31",
+          "currency": "USD",
+          "line_count": 4,
+          "lines_sum": "605.70",
+          "subtotal": "605.70",
+          "discount": "0.00",
+          "tax": "49.97",
+          "total": "655.67"
+        }
+      ]
+    },
+    {
+      "no": 3,
+      "case": "Clean invoice",
+      "subject": "Invoice HCE-0091",
+      "files": [
+        "e03-hce-hce-0091.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e03-hce-hce-0091.pdf",
+          "is_invoice": true,
+          "vendor_name": "Hill Country Electric Supply",
+          "invoice_number": "HCE-0091",
+          "invoice_date": "2026-12-02",
+          "due_date": "2027-01-01",
+          "currency": "USD",
+          "line_count": 5,
+          "lines_sum": "1371.70",
+          "subtotal": "1371.70",
+          "discount": "0.00",
+          "tax": "113.17",
+          "total": "1484.87"
+        }
+      ]
+    },
+    {
+      "no": 4,
+      "case": "Clean invoice",
+      "subject": "Rental invoice R-5521",
+      "files": [
+        "e04-ler-r-5521.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e04-ler-r-5521.pdf",
+          "is_invoice": true,
+          "vendor_name": "Longhorn Equipment Rental",
+          "invoice_number": "R-5521",
+          "invoice_date": "2026-12-03",
+          "due_date": "2027-01-02",
+          "currency": "USD",
+          "line_count": 4,
+          "lines_sum": "1510.50",
+          "subtotal": "1510.50",
+          "discount": "0.00",
+          "tax": "124.62",
+          "total": "1635.12"
+        }
+      ]
+    },
+    {
+      "no": 5,
+      "case": "Clean invoice",
+      "subject": "Caliche Haul invoice 40217",
+      "files": [
+        "e05-chd-40217.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e05-chd-40217.pdf",
+          "is_invoice": true,
+          "vendor_name": "Caliche Haul & Disposal",
+          "invoice_number": "40217",
+          "invoice_date": "2026-12-04",
+          "due_date": "2026-12-19",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "663.00",
+          "subtotal": "663.00",
+          "discount": "0.00",
+          "tax": "0.00",
+          "total": "663.00"
+        }
+      ]
+    },
+    {
+      "no": 6,
+      "case": "Clean invoice",
+      "subject": "Mesquite Office Supply - invoice MOS-26-1187",
+      "files": [
+        "e06-mos-mos-26-1187.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e06-mos-mos-26-1187.pdf",
+          "is_invoice": true,
+          "vendor_name": "Mesquite Office Supply",
+          "invoice_number": "MOS-26-1187",
+          "invoice_date": "2026-12-05",
+          "due_date": "2027-01-04",
+          "currency": "USD",
+          "line_count": 4,
+          "lines_sum": "519.22",
+          "subtotal": "519.22",
+          "discount": "0.00",
+          "tax": "42.84",
+          "total": "562.06"
+        }
+      ]
+    },
+    {
+      "no": 7,
+      "case": "Clean invoice, second from vendor",
+      "subject": "Live Oak Lumber invoice LOL-24903",
+      "files": [
+        "e07-lol-lol-24903.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e07-lol-lol-24903.pdf",
+          "is_invoice": true,
+          "vendor_name": "Live Oak Lumber Co.",
+          "invoice_number": "LOL-24903",
+          "invoice_date": "2026-12-08",
+          "due_date": "2027-01-07",
+          "currency": "USD",
+          "line_count": 4,
+          "lines_sum": "1507.40",
+          "subtotal": "1507.40",
+          "discount": "0.00",
+          "tax": "124.36",
+          "total": "1631.76"
+        }
+      ]
+    },
+    {
+      "no": 8,
+      "case": "Clean invoice with discount",
+      "subject": "Invoice HCE-0104 (contractor discount applied)",
+      "files": [
+        "e08-hce-hce-0104.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e08-hce-hce-0104.pdf",
+          "is_invoice": true,
+          "vendor_name": "Hill Country Electric Supply",
+          "invoice_number": "HCE-0104",
+          "invoice_date": "2026-12-09",
+          "due_date": "2027-01-08",
+          "currency": "USD",
+          "line_count": 4,
+          "lines_sum": "1214.20",
+          "subtotal": "1214.20",
+          "discount": "75.00",
+          "tax": "93.98",
+          "total": "1233.18"
+        }
+      ]
+    },
+    {
+      "no": 9,
+      "case": "Multi-page, 48 lines",
+      "subject": "BPW-2311 - December job pack",
+      "files": [
+        "e09-bpw-bpw-2311.pdf"
+      ],
+      "expected_status": "in_quickbooks",
+      "slack_button": null,
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e09-bpw-bpw-2311.pdf",
+          "is_invoice": true,
+          "vendor_name": "Brazos Plumbing Wholesale",
+          "invoice_number": "BPW-2311",
+          "invoice_date": "2026-12-10",
+          "due_date": "2027-01-09",
+          "currency": "USD",
+          "line_count": 48,
+          "lines_sum": "19388.65",
+          "subtotal": "19388.65",
+          "discount": "150.00",
+          "tax": "1587.19",
+          "total": "20825.84"
+        }
+      ]
+    },
+    {
+      "no": 10,
+      "case": "Two invoices in one email",
+      "subject": "Two invoices: R-5604 and 40288",
+      "files": [
+        "e10-ler-r-5604-a.pdf",
+        "e10-chd-40288-b.pdf"
+      ],
+      "expected_status": "in_quickbooks x2",
+      "slack_button": null,
+      "expected_result": "2 Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e10-ler-r-5604-a.pdf",
+          "is_invoice": true,
+          "vendor_name": "Longhorn Equipment Rental",
+          "invoice_number": "R-5604",
+          "invoice_date": "2026-12-11",
+          "due_date": "2027-01-10",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "1110.00",
+          "subtotal": "1110.00",
+          "discount": "0.00",
+          "tax": "91.58",
+          "total": "1201.58"
+        },
+        {
+          "file": "e10-chd-40288-b.pdf",
+          "is_invoice": true,
+          "vendor_name": "Caliche Haul & Disposal",
+          "invoice_number": "40288",
+          "invoice_date": "2026-12-11",
+          "due_date": "2026-12-26",
+          "currency": "USD",
+          "line_count": 2,
+          "lines_sum": "570.00",
+          "subtotal": "570.00",
+          "discount": "0.00",
+          "tax": "0.00",
+          "total": "570.00"
+        }
+      ]
+    },
+    {
+      "no": 11,
+      "case": "Duplicate, level 2 (same as #1)",
+      "subject": "Fwd: Invoice LOL-24817 from Live Oak Lumber Co.",
+      "files": [
+        "e11-lol-lol-24817-resent.pdf"
+      ],
+      "expected_status": "rejected_duplicate",
+      "slack_button": null,
+      "expected_result": "no Bill",
+      "note": "send after #1",
+      "documents": [
+        {
+          "file": "e11-lol-lol-24817-resent.pdf",
+          "is_invoice": true,
+          "vendor_name": "Live Oak Lumber Co.",
+          "invoice_number": "LOL-24817",
+          "invoice_date": "2026-11-30",
+          "due_date": "2026-12-30",
+          "currency": "USD",
+          "line_count": 6,
+          "lines_sum": "4270.20",
+          "subtotal": "4270.20",
+          "discount": "0.00",
+          "tax": "352.29",
+          "total": "4622.49"
+        }
+      ]
+    },
+    {
+      "no": 12,
+      "case": "Duplicate, level 3 (amount and date as #5)",
+      "subject": "Caliche Haul invoice 40231",
+      "files": [
+        "e12-chd-40231.pdf"
+      ],
+      "expected_status": "slack",
+      "slack_button": "Reject",
+      "expected_result": "no Bill",
+      "note": "send after #5",
+      "documents": [
+        {
+          "file": "e12-chd-40231.pdf",
+          "is_invoice": true,
+          "vendor_name": "Caliche Haul & Disposal",
+          "invoice_number": "40231",
+          "invoice_date": "2026-12-04",
+          "due_date": "2026-12-19",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "663.00",
+          "subtotal": "663.00",
+          "discount": "0.00",
+          "tax": "0.00",
+          "total": "663.00"
+        }
+      ]
+    },
+    {
+      "no": 13,
+      "case": "Line sum ≠ subtotal",
+      "subject": "Invoice MOS-26-1215",
+      "files": [
+        "e13-mos-mos-26-1215.pdf"
+      ],
+      "expected_status": "slack",
+      "slack_button": "Reject",
+      "expected_result": "no Bill",
+      "note": null,
+      "documents": [
+        {
+          "file": "e13-mos-mos-26-1215.pdf",
+          "is_invoice": true,
+          "vendor_name": "Mesquite Office Supply",
+          "invoice_number": "MOS-26-1215",
+          "invoice_date": "2026-12-12",
+          "due_date": "2027-01-11",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "240.88",
+          "subtotal": "340.88",
+          "discount": "0.00",
+          "tax": "28.12",
+          "total": "369.00"
+        }
+      ]
+    },
+    {
+      "no": 14,
+      "case": "Subtotal + tax − discount ≠ total",
+      "subject": "HCE-0117 invoice",
+      "files": [
+        "e14-hce-hce-0117.pdf"
+      ],
+      "expected_status": "slack",
+      "slack_button": "Reject",
+      "expected_result": "no Bill",
+      "note": null,
+      "documents": [
+        {
+          "file": "e14-hce-hce-0117.pdf",
+          "is_invoice": true,
+          "vendor_name": "Hill Country Electric Supply",
+          "invoice_number": "HCE-0117",
+          "invoice_date": "2026-12-14",
+          "due_date": "2027-01-13",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "610.40",
+          "subtotal": "610.40",
+          "discount": "25.00",
+          "tax": "48.30",
+          "total": "683.70"
+        }
+      ]
+    },
+    {
+      "no": 15,
+      "case": "No invoice number",
+      "subject": "Longhorn Equipment Rental - invoice",
+      "files": [
+        "e15-ler-no-number.pdf"
+      ],
+      "expected_status": "rejected_missing_field",
+      "slack_button": null,
+      "expected_result": "no Bill",
+      "note": null,
+      "documents": [
+        {
+          "file": "e15-ler-no-number.pdf",
+          "is_invoice": true,
+          "vendor_name": "Longhorn Equipment Rental",
+          "invoice_number": null,
+          "invoice_date": "2026-12-15",
+          "due_date": "2027-01-14",
+          "currency": "USD",
+          "line_count": 2,
+          "lines_sum": "545.00",
+          "subtotal": "545.00",
+          "discount": "0.00",
+          "tax": "44.96",
+          "total": "589.96"
+        }
+      ]
+    },
+    {
+      "no": 16,
+      "case": "Scan, straight",
+      "subject": "Scanned invoice LOL-24966",
+      "files": [
+        "e16-lol-lol-24966-scan.pdf"
+      ],
+      "expected_status": "slack",
+      "slack_button": "Post to QuickBooks",
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e16-lol-lol-24966-scan.pdf",
+          "is_invoice": true,
+          "vendor_name": "Live Oak Lumber Co.",
+          "invoice_number": "LOL-24966",
+          "invoice_date": "2026-12-15",
+          "due_date": "2027-01-14",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "846.90",
+          "subtotal": "846.90",
+          "discount": "0.00",
+          "tax": "69.87",
+          "total": "916.77"
+        }
+      ]
+    },
+    {
+      "no": 17,
+      "case": "Scan, tilted and noisy",
+      "subject": "Brazos invoice (scan) BPW-2329",
+      "files": [
+        "e17-bpw-bpw-2329-scan.pdf"
+      ],
+      "expected_status": "slack",
+      "slack_button": "Post to QuickBooks",
+      "expected_result": "Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e17-bpw-bpw-2329-scan.pdf",
+          "is_invoice": true,
+          "vendor_name": "Brazos Plumbing Wholesale",
+          "invoice_number": "BPW-2329",
+          "invoice_date": "2026-12-16",
+          "due_date": "2027-01-15",
+          "currency": "USD",
+          "line_count": 4,
+          "lines_sum": "997.75",
+          "subtotal": "997.75",
+          "discount": "0.00",
+          "tax": "82.31",
+          "total": "1080.06"
+        }
+      ]
+    },
+    {
+      "no": 18,
+      "case": "Not an invoice: order confirmation",
+      "subject": "Order confirmation SO-77310",
+      "files": [
+        "e18-lol-so-77310.pdf"
+      ],
+      "expected_status": "skipped_not_invoice",
+      "slack_button": null,
+      "expected_result": "no Bill",
+      "note": null,
+      "documents": [
+        {
+          "file": "e18-lol-so-77310.pdf",
+          "is_invoice": false,
+          "vendor_name": "Live Oak Lumber Co.",
+          "invoice_number": null,
+          "invoice_date": "2026-12-16",
+          "due_date": null,
+          "currency": "USD",
+          "line_count": 2,
+          "lines_sum": "2880.00",
+          "subtotal": "2880.00",
+          "discount": "0.00",
+          "tax": "0.00",
+          "total": "2880.00"
+        }
+      ]
+    },
+    {
+      "no": 19,
+      "case": "Email without attachment",
+      "subject": "Question about our account",
+      "files": [],
+      "expected_status": "skipped_no_attachment",
+      "slack_button": null,
+      "expected_result": "no Bill",
+      "note": null,
+      "documents": []
+    },
+    {
+      "no": 20,
+      "case": "New vendor",
+      "subject": "Invoice PSS-0042 - Pecan Street Scaffolding",
+      "files": [
+        "e20-pss-pss-0042.pdf"
+      ],
+      "expected_status": "slack",
+      "slack_button": "Post to QuickBooks",
+      "expected_result": "Vendor + Bill + PDF",
+      "note": null,
+      "documents": [
+        {
+          "file": "e20-pss-pss-0042.pdf",
+          "is_invoice": true,
+          "vendor_name": "Pecan Street Scaffolding",
+          "invoice_number": "PSS-0042",
+          "invoice_date": "2026-12-17",
+          "due_date": "2027-01-16",
+          "currency": "USD",
+          "line_count": 3,
+          "lines_sum": "913.00",
+          "subtotal": "913.00",
+          "discount": "0.00",
+          "tax": "75.32",
+          "total": "988.32"
+        }
+      ]
+    }
+  ]
+}

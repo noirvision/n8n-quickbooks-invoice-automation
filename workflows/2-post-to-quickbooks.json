@@ -1,0 +1,821 @@
+{
+  "name": "Invoice post to QuickBooks",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "invoice_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "6e4157af-2818-4338-9ba3-d5ba2c00ca91",
+      "name": "Called By Intake",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with c as (\n  update public.invoices set status = 'posting', updated_at = now()\n  where id = $1::bigint and status in ('approved', 'posting')\n  returning id, document_id, vendor_id, invoice_number, invoice_date, due_date, currency, subtotal, tax, discount, total, qbo_bill_id, qbo_attachable_id\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'invoice', c.id, 'posting', '{}'::jsonb from c\n  returning 1\n)\nselect c.id as invoice_id, c.invoice_number, to_char(c.invoice_date, 'YYYY-MM-DD') as invoice_date,\n  to_char(c.due_date, 'YYYY-MM-DD') as due_date, c.currency, c.subtotal, c.tax, c.discount, c.total,\n  c.qbo_bill_id, c.qbo_attachable_id, v.qbo_vendor_id, v.qbo_expense_account_id, d.storage_path, d.file_name,\n  'select Id, SyncToken, TotalAmt from Bill where DocNumber = ''' || replace(replace(c.invoice_number, '\\', '\\\\'), '''', '\\''') || ''' and VendorRef = ''' || v.qbo_vendor_id || '''' as qbo_find_query,\n  (select coalesce(json_agg(json_build_object('line_no', l.line_no, 'description', l.description, 'amount', l.amount) order by l.line_no), '[]'::json)\n     from public.invoice_lines l where l.invoice_id = c.id) as lines\nfrom c\njoin public.vendors v on v.id = c.vendor_id\njoin public.documents d on d.id = c.document_id;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.invoice_id] }}"
+        }
+      },
+      "id": "a7d1bf8a-75dc-47e3-adce-c83a22b7830b",
+      "name": "Claim Invoice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "8f17529e-9b67-4221-b27f-83104fa79525",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -192
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "tid",
+              "name": "invoice_id",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "becfe7c1-59a0-4662-81cd-80e82d643ab5",
+      "name": "Test Invoice Id",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        -192
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.qbo_find_query }}"
+            },
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6eeba41f-a1c8-4006-be41-ee92c683d842",
+      "name": "Find Bill In QBO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inv = $('Claim Invoice').first().json;\nconst found = ($json.QueryResponse && $json.QueryResponse.Bill) || [];\nif (found.length > 1) throw new Error('More than one Bill in QBO for ' + inv.invoice_number);\nif (!inv.qbo_vendor_id) throw new Error('Vendor has no QBO id, invoice ' + inv.invoice_id);\nconst acct = String(inv.qbo_expense_account_id);\nconst r2 = x => Math.round(Number(x) * 100) / 100;\nconst line = (amount, description) => ({\n  DetailType: 'AccountBasedExpenseLineDetail',\n  Amount: r2(amount),\n  Description: String(description || '').slice(0, 4000),\n  AccountBasedExpenseLineDetail: { AccountRef: { value: acct } }\n});\nconst Line = (inv.lines || []).map(l => line(l.amount, l.description));\nif (Number(inv.tax) > 0) Line.push(line(inv.tax, 'Sales tax'));\nif (Number(inv.discount) > 0) Line.push(line(-Number(inv.discount), 'Discount'));\nconst sum = r2(Line.reduce((s, l) => s + l.Amount, 0));\nconst diff = r2(Number(inv.total) - sum);\nif (Math.abs(diff) >= 0.01) Line.push(line(diff, 'Adjustment to invoice total (approved in Slack)'));\nconst body = {\n  VendorRef: { value: String(inv.qbo_vendor_id) },\n  DocNumber: inv.invoice_number,\n  TxnDate: inv.invoice_date,\n  CurrencyRef: { value: 'USD' },\n  PrivateNote: 'invoice ' + inv.invoice_id + ' / ' + inv.file_name,\n  Line\n};\nif (inv.due_date) body.DueDate = inv.due_date;\nreturn [{ json: {\n  exists: found.length === 1,\n  bill_id: found.length === 1 ? String(found[0].Id) : null,\n  bill_total: found.length === 1 ? Number(found[0].TotalAmt) : null,\n  adjustment: Math.abs(diff) >= 0.01 ? diff : 0,\n  body\n} }];"
+      },
+      "id": "51e526ae-afe8-4177-b5f9-533fe363cd64",
+      "name": "Plan Bill",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.exists }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dbab7d2e-16aa-443d-b3b4-62345f4fb182",
+      "name": "Bill Already In QBO?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inv = $('Claim Invoice').first().json;\nconst created = !!$json.Bill;\nconst bill_id = created ? String($json.Bill.Id) : $json.bill_id;\nconst total = created ? Number($json.Bill.TotalAmt) : $json.bill_total;\nif (!bill_id) throw new Error('No Bill id for invoice ' + inv.invoice_id);\nif (Math.abs(total - Number(inv.total)) > 0.005) throw new Error('Bill ' + bill_id + ' total ' + total + ' differs from invoice total ' + inv.total);\nreturn [{ json: { invoice_id: inv.invoice_id, bill_id, bill_total: total, bill_created: created } }];"
+      },
+      "id": "19684c82-1d01-4e40-a912-bffc44ec19d3",
+      "name": "Bill Ref",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (\n  update public.invoices set qbo_bill_id = $2, updated_at = now()\n  where id = $1::bigint and status = 'posting'\n  returning id\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'invoice', u.id, 'qbo_bill', jsonb_build_object('qbo_bill_id', $2::text, 'created', $3::boolean) from u\n  returning 1\n)\nselect u.id as invoice_id, $2::text as bill_id from u;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.invoice_id, $json.bill_id, $json.bill_created] }}"
+        }
+      },
+      "id": "2c8bcc4e-0756-49d7-b3b9-cf5442ec731d",
+      "name": "Save Bill Id",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1920,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ \"select Id, FileName from attachable where AttachableRef.EntityRef.Type = 'Bill' and AttachableRef.EntityRef.value = '\" + $json.bill_id + \"'\" }}"
+            },
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "18faca97-b07a-4b13-9186-ae865da4e5e4",
+      "name": "List Bill Attachments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        128,
+        384
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inv = $('Claim Invoice').first().json;\nconst ref = $('Bill Ref').first().json;\nconst atts = ($json.QueryResponse && $json.QueryResponse.Attachable) || [];\nconst same = atts.find(a => String(a.FileName || '').toLowerCase() === String(inv.file_name).toLowerCase());\nreturn [{ json: { invoice_id: inv.invoice_id, bill_id: ref.bill_id, bill_created: ref.bill_created,\n  has_attachment: !!same, attachable_id: same ? String(same.Id) : null,\n  storage_path: inv.storage_path, file_name: inv.file_name } }];"
+      },
+      "id": "a49cb861-3c89-4913-a8c8-28340da56055",
+      "name": "Plan Attachment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.has_attachment }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3873156a-8a7b-4f15-85d4-269212dbb48a",
+      "name": "PDF Already Attached?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        608,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan = $('Plan Attachment').first().json;\nconst attachable_id = $json.Attachable ? String($json.Attachable.Id) : plan.attachable_id;\nif (!attachable_id) throw new Error('No attachable id for invoice ' + plan.invoice_id);\nreturn [{ json: { invoice_id: plan.invoice_id, bill_id: plan.bill_id, bill_created: plan.bill_created, attachable_id, attachment_uploaded: !!$json.Attachable } }];"
+      },
+      "id": "663b9d50-fa41-4975-adee-0989be383a58",
+      "name": "Attachment Ref",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (\n  update public.invoices set status = 'posted', qbo_bill_id = $2, qbo_attachable_id = $3, updated_at = now()\n  where id = $1::bigint and status = 'posting'\n  returning id, status, qbo_bill_id, qbo_attachable_id\n), ev as (\n  insert into public.events (entity, entity_id, event, detail)\n  select 'invoice', u.id, 'posted', jsonb_build_object('qbo_bill_id', $2::text, 'qbo_attachable_id', $3::text, 'bill_created', $4::boolean, 'attachment_uploaded', $5::boolean) from u\n  returning 1\n)\nselect u.id as invoice_id, u.status, u.qbo_bill_id, u.qbo_attachable_id from u;",
+        "options": {
+          "queryBatching": "independently",
+          "queryReplacement": "={{ [$json.invoice_id, $json.bill_id, $json.attachable_id, $json.bill_created, $json.attachment_uploaded] }}"
+        }
+      },
+      "id": "e21d2cb0-03ee-46ab-aed2-34748c424565",
+      "name": "Mark Posted",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2048,
+        384
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+          "name": "Supabase invoice_app"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "posted"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "41b429a3-acd6-48bd-8ea6-ebe8170dd919",
+      "name": "Posted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2288,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Invoice ' + $('Attachment Ref').first().json.invoice_id + ' was not in status posting when marking posted' }}"
+      },
+      "id": "d8d36f3c-54c8-4122-8e73-3737174e81df",
+      "name": "Status Not Updated",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2528,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://YOUR_SUPABASE_PROJECT_REF.supabase.co/storage/v1/object/invoices/{{ $json.storage_path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "file"
+            }
+          }
+        }
+      },
+      "id": "449c9b44-f14a-43e4-980b-11b60ca94bf6",
+      "name": "Download PDF From Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        848,
+        576
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_API_CREDENTIAL_ID",
+          "name": "Supabase Storage"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan = $('Plan Attachment').first().json;\nconst item = $input.first();\nif (!item.binary || !item.binary.file) throw new Error('No PDF downloaded for invoice ' + plan.invoice_id);\nitem.binary.file.fileName = plan.file_name;\nitem.binary.file.mimeType = 'application/pdf';\nitem.json = plan;\nreturn [item];"
+      },
+      "id": "c18308a8-6492-4662-bd16-f85994aa58ab",
+      "name": "Name PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/upload",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file_content_01",
+              "inputDataFieldName": "file"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9a4629cb-0e09-49a3-a977-8ba8c54ddc7a",
+      "name": "Upload PDF To QBO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        576
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/attachable",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ Id: $json.AttachableResponse[0].Attachable.Id, SyncToken: $json.AttachableResponse[0].Attachable.SyncToken, FileName: $('Plan Attachment').first().json.file_name, ContentType: 'application/pdf', AttachableRef: [{ EntityRef: { type: 'Bill', value: $('Plan Attachment').first().json.bill_id } }] }) }}",
+        "options": {}
+      },
+      "id": "3ef10134-5096-4b95-a88a-247115c6e66d",
+      "name": "Link PDF To Bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        576
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sandbox-quickbooks.api.intuit.com/v3/company/YOUR_QBO_REALM_ID/bill",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "id": "bd63f1df-298c-4689-a82b-54437ec009b2",
+      "name": "Create Bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        208
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "YOUR_QUICKBOOKS_CREDENTIAL_ID",
+          "name": "QuickBooks Online account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Called By Intake": {
+      "main": [
+        [
+          {
+            "node": "Claim Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Invoice": {
+      "main": [
+        [
+          {
+            "node": "Find Bill In QBO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Test Invoice Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Invoice Id": {
+      "main": [
+        [
+          {
+            "node": "Claim Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Bill In QBO": {
+      "main": [
+        [
+          {
+            "node": "Plan Bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Bill": {
+      "main": [
+        [
+          {
+            "node": "Bill Already In QBO?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bill Already In QBO?": {
+      "main": [
+        [
+          {
+            "node": "Bill Ref",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bill Ref": {
+      "main": [
+        [
+          {
+            "node": "Save Bill Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Bill Id": {
+      "main": [
+        [
+          {
+            "node": "List Bill Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Bill Attachments": {
+      "main": [
+        [
+          {
+            "node": "Plan Attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Attachment": {
+      "main": [
+        [
+          {
+            "node": "PDF Already Attached?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Already Attached?": {
+      "main": [
+        [
+          {
+            "node": "Attachment Ref",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download PDF From Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attachment Ref": {
+      "main": [
+        [
+          {
+            "node": "Mark Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Posted": {
+      "main": [
+        [
+          {
+            "node": "Posted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Posted?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Status Not Updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF From Storage": {
+      "main": [
+        [
+          {
+            "node": "Name PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Name PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload PDF To QBO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload PDF To QBO": {
+      "main": [
+        [
+          {
+            "node": "Link PDF To Bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link PDF To Bill": {
+      "main": [
+        [
+          {
+            "node": "Attachment Ref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Bill": {
+      "main": [
+        [
+          {
+            "node": "Bill Ref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "errorWorkflow": "YOUR_ERROR_ALERT_WORKFLOW_ID"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
